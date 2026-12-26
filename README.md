@@ -6,7 +6,7 @@ Write a Go method, put its controller in the right folder, and call it from a Re
 
 **v0.2 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
 
-[Quickstart](docs/quickstart.md) · [Developer guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
+[Kiln Docs](https://tyharg.com/kiln/) · [Quickstart](https://tyharg.com/kiln/quickstart/) · [Offline guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
 
 ## Start a full-stack project
 
@@ -43,7 +43,7 @@ To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or 
 
 ## Documentation
 
-Read the [quickstart](docs/quickstart.md) or open [the running documentation](http://127.0.0.1:3000/docs/quickstart). The built-in guide includes search, a book catalog tutorial and troubleshooting. Its pages live in web/app/docs and can be edited or removed like other routes.
+Read [Kiln Docs](https://tyharg.com/kiln/) or open [the guide in a running app](http://127.0.0.1:3000/docs/quickstart). The built-in guide includes search, a book catalog tutorial and troubleshooting. Its pages live in web/app/docs and can be edited or removed like other routes.
 
 ## Standalone web runtime
 

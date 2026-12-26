@@ -1,0 +1,26 @@
+body { margin: 0; background: #faf9f3; }
+.kiln-guide { box-sizing: border-box; }
+.kg-nav form[hidden] { display: none; }
+.kg-nav button, summary { cursor: pointer; }
+.kg-nav .label {
+  margin: 22px 0 8px;
+  color: #526b5d;
+  font-size: 12px;
+  font-weight: 650;
+  text-transform: uppercase;
+  letter-spacing: .09em;
+}
+.kg-nav .repo { display: inline-block; margin: 18px 0 6px; }
+.kg-page h2 { margin-top: 36px; scroll-margin-top: 24px; }
+.kg-page :not(pre) > code { background: #edf0e9; padding: .1em .22em; }
+.kg-page table { width: 100%; border-collapse: collapse; font-size: 15px; table-layout: fixed; }
+.kg-page th, .kg-page td { border-bottom: 1px solid #d7ded6; padding: 10px 6px; text-align: left; vertical-align: top; }
+.kg-page p a { text-decoration: underline; text-underline-offset: 3px; }
+@media (min-width: 761px) {
+  .kg-nav { max-height: calc(100vh - 64px); overflow-y: auto; padding-right: 6px; }
+  .kg-topics a { padding-block: 5px; }
+}
+@media (max-width: 760px) {
+  .kg-nav .repo { display: none; }
+  .kg-nav details[open] a { line-height: 1.8; }
+}
