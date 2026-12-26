@@ -1,4 +1,4 @@
-// Kiln scaffolds and runs Go + Next.js applications.
+// Kiln scaffolds and runs Go and React applications.
 package main
 
 import (
@@ -20,7 +20,10 @@ import (
 //go:embed all:base all:addons all:cloud
 var scaffold embed.FS
 
-const version = "v0.1.0"
+const version = "v0.2.0"
+
+// A checkout build can supply its local source path with -ldflags.
+var localSource string
 
 func must(e error) {
 	if e != nil {
@@ -108,7 +111,7 @@ func setup() {
 		generateEnt()
 	}
 	syncApp()
-	run("go", "mod", "tidy")
+	tidyModule()
 	if exists("web/package-lock.json") {
 		run("npm", "--prefix", "web", "ci")
 	} else {
@@ -188,11 +191,21 @@ func main() {
 		must(os.Chdir(x))
 		copyTree("base", ".")
 		write("go.mod", "module "+x+"\n\ngo 1.25.6\n\nrequire github.com/tyharg/kiln "+version+"\n")
+		local := os.Getenv("KILN_LOCAL")
+		if local == "" {
+			local = localSource
+		}
+		if local != "" {
+			if !filepath.IsAbs(local) || !exists(filepath.Join(local, "go.mod")) {
+				panic("KILN_LOCAL must be an absolute Kiln source directory")
+			}
+			run("go", "mod", "edit", "-replace=github.com/tyharg/kiln="+local)
+		}
 		for _, dir := range []string{"app/controllers", "app/jobs", "app/policies", "db/migrations"} {
 			must(os.MkdirAll(dir, 0755))
 		}
 		syncApp()
-		run("go", "mod", "tidy")
+		tidyModule()
 		fmt.Println("cd", x, "&& kiln dev")
 		return
 	}

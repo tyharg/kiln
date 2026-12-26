@@ -2,7 +2,7 @@
 
 ## Configuration
 
-Use an ignored .env file at the application root for local CLI commands. Use actual environment variables for standalone processes. Never put secrets in NEXT_PUBLIC variables.
+Use an ignored .env file at the application root for local CLI commands. Use actual environment variables for standalone processes. Keep credentials out of browser code.
 
 | Variable | Role |
 |---|---|
@@ -12,6 +12,7 @@ Use an ignored .env file at the application root for local CLI commands. Use act
 | MONGO_DATABASE | Go document database, default kiln |
 | PAYLOAD_DATABASE_URI | Separate MongoDB database for editorial collections |
 | PAYLOAD_SECRET | Random persistent CMS secret |
+| PAYLOAD_EDITOR_TOKEN | Separate random credential for the optional page editor |
 | KILN_ENV | Set production to require explicit SQL and Redis URLs and secure session cookies |
 | KILN_AUTO_MIGRATE | Set true for serialized additive migrations on startup |
 
@@ -58,13 +59,17 @@ Find returns a typed slice. Use kiln.Aggregate[T] for aggregation projections. G
 
 ## Payload
 
-Commit local edits before installing. Payload is optional. It uses Node 24.22.3 or newer in the 24.x line. In a clean Kiln app with an unused admin path and no root catch-all:
+The optional add-on runs Payload's Local API and MongoDB adapter inside Kiln's server bundle. The built-in page editor uses one shared editorial credential. It does not expose Payload's full administration console, REST API or upload UI. Start with a free /admin route and no competing root catch-all. Use a supported Node 24.x release (24.22.3 or later).
 
 ```sh
+umask 077
 printf 'PAYLOAD_SECRET=%s\n' "$(openssl rand -hex 32)" >> .env
+printf 'PAYLOAD_EDITOR_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
 kiln add payload
 kiln setup
 kiln dev
 ```
 
-The installer moves web/app into a (site) route group, adds a separate (payload) root layout, and wraps the Next configuration. Review any path aliases pointing directly into web/app. The default local content database is kiln_content. Set PAYLOAD_DATABASE_URI for external hosting. Visit /admin on a trusted local connection and create the first editor before exposing the site. Publish a page with path /about. Static application routes take precedence. Reads of published pages honor access control. The CMS exposes its REST endpoints under /cms-api and supports editors, drafts, media and simple text pages. Extend payload.config.ts for more elaborate blocks and editorial workflows. Configure persistent media storage before deploying uploads across replicas.
+Store the editor token separately from the CMS secret and rotate it to revoke access. Keep /admin behind HTTPS and an operator access policy outside local development. Use /admin to load, save or publish a page at /about. The server compares the submitted token before reading drafts or writing content. The public catch-all reads published pages with access checks enabled. Application routes take precedence.
+
+The default database is kiln_content. Supply PAYLOAD_DATABASE_URI for external MongoDB. This connection is independent of the Go document client. Payload core may install the environment parser @next/env transitively. Neither the web server nor the editor loads a Next.js application.

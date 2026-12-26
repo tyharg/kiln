@@ -23,8 +23,40 @@ Add a line such as `// Policy: admin` directly above a method. Unannotated actio
 
 Controllers and services are shared. Keep request state in *kiln.Context. Add standard HTTP middleware to App.Middleware. Every response defaults to private, no-store. Cross-origin protections run before routing. Errors are JSON problem details. Trace requests using X-Request-ID and structured Go logs. Liveness is /healthz. Readiness at /readyz checks PostgreSQL, Redis and configured MongoDB.
 
-## Next.js
+## Kiln web runtime
 
-Next owns pages, layouts, React Server Components, loading boundaries and streaming. Fetch independent reads concurrently. The server SDK targets API_ORIGIN (default http://127.0.0.1:8080). Only serverApi forwards the Kiln session. publicApi omits credentials. The browser client uses same-origin URLs. The bundled rewrite is resolved at build time. Keep the API sidecar on loopback in the standard cloud deployment.
+The Go module embeds the runtime sources under `webkit/`. Contract generation writes them into `web/generated/kiln/`. Do not edit that directory by hand. The CLI and the application's Go module should use the same Kiln version. The Go command only writes files. Node serves the application independently.
+
+From the app root, `npm --prefix web run build` checks TypeScript, discovers pages and builds a Node entry point at `web/.kiln/server.mjs` plus CSS and an optional browser bundle. The Node process runs from the web directory. Only public files and the explicitly mapped browser assets are served. The SSR bundle stays private. Run `npm --prefix web test` for routing, request isolation and streaming tests.
+
+### Pages and layouts
+
+Use `web/app/page.tsx` for the root, `products/[slug]/page.tsx` for a dynamic segment and `[...path]/page.tsx` for a nonempty tail. Parenthesized directories group routes without consuming URL segments. Static segments take precedence, then parameters and finally catch-alls. Duplicate patterns fail compilation. Each enclosing `layout.tsx` wraps the nested content. The root layout supplies the document. Export a static metadata object with title and description to set the document head.
+
+```tsx
+import { publicApi } from "@/generated/server"
+import { notFound } from "@/generated/kiln/request"
+import { ApiError } from "@/generated/api"
+
+export default async function Detail({params}: {params: {slug: string}}) {
+  const product = await publicApi.productsShow(params.slug).catch(error => {
+    if (error instanceof ApiError && error.status === 404) notFound()
+    throw error
+  })
+  return <h1>{product.name}</h1>
+}
+```
+
+Kiln calls the page with plain params and searchParams objects. Await essential data there, before the status is committed. Use `redirect("/account")` for a local 303 response. Put slow secondary work inside an async child under React Suspense. Kiln pipes the shell as soon as React reports it ready. A late error cannot change the HTTP status. Disconnection or the 30-second render deadline aborts pending rendering.
+
+A page can also export an async `action(form: URLSearchParams, props)` returning JSX for same-origin URL-encoded POST requests up to 1 MiB. Actions require an Origin matching Host. They must check authorization themselves. Go policies apply to Go handlers. All browser API calls under `/api/v1/` pass through the fixed upstream configured at runtime.
+
+### Browser boundaries
+
+Mark interactive modules with a leading `"use client"` directive. Export React components and TypeScript types only. Put helpers in separate modules. Each exported component receives JSON-compatible props, renders HTML on the server and hydrates in its own custom element. Avoid passing functions, JSX children, class instances or secrets across the boundary. The browser loads one shared bundle of client modules. Navigation uses document requests. This release has no Flight transport or client-side navigation cache.
+
+The build rejects server SDK imports from client modules. Server pages can call publicApi without credentials or create a per-request client using `await serverApi()`. AsyncLocalStorage isolates incoming requests. Only the kiln and guest cookies are forwarded to the configured API origin. Never store an authenticated client at module scope.
+
+The dev watcher rebuilds and restarts the Node process when page files change. Refresh the browser to load the new build.
 
 Use named exports in web/components, lib and hooks. After installing npm dependencies, kiln fmt resolves unambiguous missing names under web/app. It leaves duplicate names unresolved and excludes the generated server client from client components. Review generated import edits before committing.

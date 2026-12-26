@@ -2,9 +2,9 @@
 
 # Kiln
 
-Write a Go method, put its controller in the right folder, and call it from a Next.js page. Kiln generates typed dependency wiring, HTTP routes, OpenAPI 3.1, and separate server and browser clients.
+Write a Go method, put its controller in the right folder, and call it from a React page rendered by Kiln. Kiln generates typed dependency wiring, HTTP routes, OpenAPI 3.1, and separate server and browser clients.
 
-**v0.1 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
+**v0.2 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
 
 [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
 
@@ -29,7 +29,7 @@ To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or 
 | Command | Behavior |
 |---|---|
 | `kiln setup` | Starts local dependencies, generates the contract, installs the web app and migrates |
-| `kiln dev` | Runs Next development mode, the API and a worker, rebuilding Go on application changes |
+| `kiln dev` | Runs the Kiln web watcher, the API and a worker, rebuilding Go on application changes |
 | `kiln g service Inventory` | Creates a discoverable service |
 | `kiln g resource Product name:string price:decimal` | Creates an Ent schema, service, controller, CRUD page and test |
 | `kiln sync` | Rebuilds the composition root and API clients |
@@ -39,6 +39,14 @@ To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or 
 | `kiln add mongodb` | Enables the local MongoDB profile |
 | `kiln add payload` | Installs the optional editorial CMS |
 | `kiln infra init aws` or `kiln infra init azure` | Writes editable Terraform for that cloud |
+
+## Standalone web runtime
+
+Kiln owns filesystem routing, layouts, streaming SSR, browser hydration, and the API proxy. Node runs the web server. React renders components. esbuild runs during development and compilation. A production build requires no external web framework or build service.
+
+Run `npm --prefix web run build` followed by `npm --prefix web start`. Use a separate Go API and worker for data-backed pages. Set `PORT`, `KILN_HOST` and `API_ORIGIN` when starting the web process. See [runtime conventions](docs/architecture.md) for page modules and client boundaries.
+
+For development against an unpublished Kiln checkout, build the CLI locally and set `KILN_LOCAL` to its absolute source directory when running `kiln new`. This adds an explicit local Go module replacement. Remove that replacement before distributing the app.
 
 ## Contributing
 

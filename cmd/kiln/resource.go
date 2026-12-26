@@ -77,7 +77,6 @@ func generate(kind, name string, fields []string) {
  `,
 		"web/app/SLUGs/page.tsx": `import {publicApi} from "@/generated/server"
  import Editor from "./editor"
- export const dynamic="force-dynamic"
  export default async function Page(){return <main><h1>MODELs</h1><Editor rows={await publicApi.SLUGsIndex()}/></main>}`,
 		"web/app/SLUGs/editor.tsx": `"use client"
  import {api} from "@/generated/api"
@@ -100,6 +99,6 @@ func generate(kind, name string, fields []string) {
 	}
 	generateEnt()
 	syncApp()
-	run("go", "mod", "tidy")
+	tidyModule()
 	fmt.Fprintln(os.Stdout, "Generated /"+slug+"s. Writes require the admin policy.")
 }

@@ -70,7 +70,7 @@ func (c *InventoryController) Index(ctx *kiln.Context, _ kiln.Empty) (int,error)
 }
 ```
 
-Run `kiln fmt`, then `kiln routes`. The action is GET /api/v1/inventory. A signed-in Server Component can call it with `const count = await (await serverApi()).inventoryIndex()` after importing serverApi from @/generated/server. Use the api export of @/generated/api for browser requests.
+Run `kiln fmt`, then `kiln routes`. The action is GET /api/v1/inventory. A signed-in server-rendered page can call it with `const count = await (await serverApi()).inventoryIndex()` after importing serverApi from @/generated/server. Use the api export of @/generated/api for browser requests.
 
 ## Request binding
 

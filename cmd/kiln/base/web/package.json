@@ -1,1 +1,23 @@
-{"name":"kiln-web","private":true,"scripts":{"dev":"next dev --webpack","build":"next build --webpack","start":"next start","check":"tsc --noEmit"},"dependencies":{"next":"16.5.3","react":"^19.2.4","react-dom":"^19.2.4","server-only":"^0.0.1"},"devDependencies":{"@types/node":"^22","@types/react":"^19","@types/react-dom":"^19","typescript":"~5.9.3"}}
+{
+  "name": "kiln-web",
+  "private": true,
+  "scripts": {
+    "dev": "node generated/kiln/build.mjs --dev",
+    "build": "npm run check && node generated/kiln/build.mjs",
+    "start": "NODE_ENV=production node .kiln/server.mjs",
+    "check": "tsc --noEmit",
+    "test": "node --test generated/kiln/*.test.mjs"
+  },
+  "dependencies": {
+    "react": "19.3.1",
+    "react-dom": "19.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "~5.9.3",
+    "esbuild": "0.28.2"
+  },
+  "type": "module"
+}

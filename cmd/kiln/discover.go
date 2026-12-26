@@ -9,6 +9,7 @@ import (
 	"go/token"
 	"golang.org/x/tools/imports"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -196,9 +197,26 @@ func wiring(mode string) string {
 	must(err)
 	return string(b)
 }
+func workspaceActive() bool {
+	b, err := exec.Command("go", "env", "GOWORK").Output()
+	must(err)
+	file := strings.TrimSpace(string(b))
+	return file != "" && file != "off"
+}
+
+func tidyModule() {
+	if !workspaceActive() {
+		run("go", "mod", "tidy")
+	}
+}
+
 func syncApp() {
 	write("cmd/server/main.go", wiring("sync"))
-	run("go", "run", "-mod=mod", "./cmd/server", "contract")
+	if workspaceActive() {
+		run("go", "run", "./cmd/server", "contract")
+	} else {
+		run("go", "run", "-mod=mod", "./cmd/server", "contract")
+	}
 }
 func autoImports() {
 	for _, dir := range []string{"app/services", "app/controllers"} {

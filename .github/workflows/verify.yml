@@ -33,6 +33,15 @@ jobs:
       - run: go vet ./...
       - run: go test -race ./...
       - run: go build -o "$RUNNER_TEMP/kiln" ./cmd/kiln
+      - name: Build a standalone app
+        run: |
+          cd "$RUNNER_TEMP"
+          KILN_LOCAL="$GITHUB_WORKSPACE" ./kiln new smoke
+          cd smoke/web
+          npm install
+          npm test
+          npm run build
+          test ! -d node_modules/next
       - uses: hashicorp/setup-terraform@v3
       - run: |
           for cloud in aws azure; do

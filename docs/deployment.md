@@ -12,11 +12,11 @@ docker build --target api -t kiln-api .
 docker build --target web -t kiln-web .
 ```
 
-The API image accepts serve, migrate, seed and worker. Keep the demo seed out of production. The web image includes the Next standalone server and assets. The supplied cloud templates run the web server, Go API, worker and cloudflared together on a shared network per replica. This keeps the API private and preserves the default localhost rewrite. Each replica scales as a unit. If splitting these services, supply an internal API_ORIGIN at build time and runtime and handle /api/v1 at your gateway.
+The API image accepts serve, migrate, seed and worker. Keep the demo seed out of production. The web image includes the Kiln Node server, production dependencies and public assets. The supplied cloud templates run the web server, Go API, worker and cloudflared together on a shared network per replica. This keeps the API private and preserves the default loopback API proxy. Each replica scales as a unit. If splitting these services, supply an internal API_ORIGIN at runtime.
 
 ## Cloudflare
 
-Create a remotely managed tunnel. Set a public hostname with service http://127.0.0.1:3000 and put TUNNEL_TOKEN in the cloud secret store. Replicas connect outbound. Keep inbound public ports closed. Allow outbound Cloudflare Tunnel traffic and access to registries and databases. Cache immutable /_next/static assets, bypass private and authenticated requests, /api, /admin, /cms-api, and previews. Do not enable HTML caching globally. Configure WAF and login throttling. Confirm streamed HTML and forwarded cookie behavior in staging.
+Create a remotely managed tunnel. Set a public hostname with service http://127.0.0.1:3000 and put TUNNEL_TOKEN in the cloud secret store. Replicas connect outbound. Keep inbound public ports closed. Allow outbound Cloudflare Tunnel traffic and access to registries and databases. Revalidate /_kiln assets on each release, bypass private and authenticated requests, /api, /admin, /cms-api, and previews. Do not enable HTML caching globally. Configure WAF and login throttling. Confirm streamed HTML and forwarded cookie behavior in staging.
 
 ## AWS and Azure
 
@@ -25,7 +25,7 @@ Run `kiln infra init aws` or `kiln infra init azure`. Each command creates an in
 - **AWS** supplies private_subnet_ids, security_group_id and execution_role_arn. Grant the execution role access to the referenced secrets and CloudWatch logging. Use private subnets with egress. The module creates an ECS cluster, Fargate task, service and log group with a deployment circuit breaker.
 - **Azure** supplies resource_group, environment_id and identity_id. Give the user-assigned identity Key Vault secret access and use a Container Apps environment with database connectivity. The module creates a Container App without a public ingress.
 
-Provide a secrets map from environment names to Secrets Manager ARNs or Key Vault secret IDs. DATABASE_URL, REDIS_URL and TUNNEL_TOKEN are required. MONGODB_URI is required for recommendations. For Payload also include PAYLOAD_SECRET and PAYLOAD_DATABASE_URI. Use TLS and least privilege. Pin cloudflared_image to a reviewed release digest for production. Set api_image and web_image to immutable build references. Run terraform init, validate and plan in that directory before applying.
+Provide a secrets map from environment names to Secrets Manager ARNs or Key Vault secret IDs. DATABASE_URL, REDIS_URL and TUNNEL_TOKEN are required. MONGODB_URI is required for recommendations. For Payload also include PAYLOAD_SECRET, PAYLOAD_EDITOR_TOKEN and PAYLOAD_DATABASE_URI. Use TLS and least privilege. Pin cloudflared_image to a reviewed release digest for production. Set api_image and web_image to immutable build references. Run terraform init, validate and plan in that directory before applying.
 
 ## GitHub Actions and rollback
 
