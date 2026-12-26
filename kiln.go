@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"os"
 	"os/signal"
@@ -107,9 +108,16 @@ func respond(w http.ResponseWriter, status int, value any) {
 	if status >= 400 {
 		w.Header().Set("Content-Type", "application/problem+json")
 	}
-	w.WriteHeader(status)
-	if err := json.NewEncoder(w).Encode(value); err != nil {
+	body, err := json.Marshal(value)
+	if err != nil {
 		slog.Error("encode", "error", err)
+		status = 500
+		w.Header().Set("Content-Type", "application/problem+json")
+		body = []byte(`{"status":500,"detail":"Internal server error"}`)
+	}
+	w.WriteHeader(status)
+	if _, err := w.Write(append(body, '\n')); err != nil {
+		slog.Error("write response", "error", err)
 	}
 }
 func problem(w http.ResponseWriter, e error) {
@@ -122,25 +130,58 @@ func problem(w http.ResponseWriter, e error) {
 }
 func bind[I any](w http.ResponseWriter, r *http.Request, v *I) error {
 	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "DELETE" && reflect.TypeFor[I]() != reflect.TypeFor[Empty]() {
-		if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
+		if media, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || media != "application/json" {
 			return Fail(415, "Expected application/json")
 		}
 		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 		d.DisallowUnknownFields()
-		if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+		input := v
+		err := d.Decode(&input)
+		if err == nil && input != nil {
+			err = d.Decode(new(any))
+			if err == io.EOF {
+				err = nil
+			} else if err == nil {
+				err = errors.New("multiple values")
+			}
+		}
+		if err != nil || input == nil {
+			var limit *http.MaxBytesError
+			if errors.As(err, &limit) {
+				return Fail(413, "JSON body exceeds 1 MiB")
+			}
 			return Fail(400, "Invalid JSON body")
 		}
 	}
 	val := reflect.ValueOf(v).Elem()
 	for i := 0; i < val.NumField(); i++ {
 		f := val.Type().Field(i)
+		if !f.IsExported() {
+			continue
+		}
 		x := val.Field(i)
+		if field, ok := x.Interface().(optionalField); ok {
+			value, set := field.scalar()
+			if !set {
+				continue
+			}
+			x = value
+		}
 		if key := f.Tag.Get("query"); key != "" {
+			if !x.CanSet() || x.Kind() != reflect.String {
+				return fmt.Errorf("query field %s must be a writable string", f.Name)
+			}
 			x.SetString(r.URL.Query().Get(key))
 		}
 		for _, rule := range strings.Split(f.Tag.Get("validate"), ",") {
 			k, s, _ := strings.Cut(rule, "=")
-			bound, _ := strconv.Atoi(s)
+			if k == "" {
+				continue
+			}
+			bound, err := strconv.Atoi(s)
+			if k != "required" && ((k != "min" && k != "max") || err != nil) {
+				return fmt.Errorf("invalid validation rule %q on %s", rule, f.Name)
+			}
 			var n int
 			switch x.Kind() {
 			case reflect.Int, reflect.Int64:
@@ -255,16 +296,17 @@ func (a *App) Run(mode string) error {
 		return a.Work(ctx)
 	case "serve":
 		s := http.Server{Addr: Env("API_ADDR", "127.0.0.1:8080"), Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+		drained := make(chan error, 1)
 		go func() {
 			<-ctx.Done()
 			stop, done := context.WithTimeout(context.Background(), 10*time.Second)
 			defer done()
-			s.Shutdown(stop)
+			drained <- s.Shutdown(stop)
 		}()
 		slog.Info("listening", "addr", s.Addr)
 		err := s.ListenAndServe()
 		if errors.Is(err, http.ErrServerClosed) {
-			return nil
+			return <-drained
 		}
 		return err
 	}

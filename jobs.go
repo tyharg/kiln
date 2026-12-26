@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"strconv"
 	"time"
 )
 
@@ -62,27 +63,28 @@ const stream = "kiln:jobs"
 // when Redis restarts or a worker exits between receiving and acknowledging.
 func (a *App) dispatch(ctx context.Context) error {
 	rows, err := a.DB.QueryContext(ctx, `UPDATE kiln_outbox SET due=now()+interval '30 seconds' WHERE id IN
- (SELECT id FROM kiln_outbox WHERE NOT done AND attempts<6 AND due<=now() ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING id`)
+ (SELECT id FROM kiln_outbox WHERE NOT done AND attempts<6 AND due<=now() ORDER BY id LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING id,attempts`)
 	if err != nil {
 		return err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var id int64
-		if err = rows.Scan(&id); err != nil {
+		var attempt int
+		if err = rows.Scan(&id, &attempt); err != nil {
 			return err
 		}
-		if err = a.Redis.XAdd(ctx, &redis.XAddArgs{Stream: stream, MaxLen: 10000, Approx: true, Values: map[string]any{"id": id}}).Err(); err != nil {
+		if err = a.Redis.XAdd(ctx, &redis.XAddArgs{Stream: stream, MaxLen: 10000, Approx: true, Values: map[string]any{"id": id, "attempt": attempt}}).Err(); err != nil {
 			return err
 		}
 	}
 	return rows.Err()
 }
-func (a *App) perform(ctx context.Context, id int64) error {
+func (a *App) perform(ctx context.Context, id int64, attempt int) error {
 	return Transaction(ctx, a.DB, func(tx *sql.Tx) error {
 		var kind string
 		var body []byte
-		e := tx.QueryRowContext(ctx, "SELECT kind,body FROM kiln_outbox WHERE id=$1 AND NOT done AND attempts<6 FOR UPDATE SKIP LOCKED", id).Scan(&kind, &body)
+		e := tx.QueryRowContext(ctx, "SELECT kind,body FROM kiln_outbox WHERE id=$1 AND NOT done AND attempts<6 AND attempts=$2 FOR UPDATE SKIP LOCKED", id, attempt).Scan(&kind, &body)
 		if errors.Is(e, sql.ErrNoRows) {
 			return nil
 		}
@@ -118,12 +120,15 @@ func (a *App) Work(ctx context.Context) error {
 		}
 		for _, s := range messages {
 			for _, m := range s.Messages {
-				var id int64
-				if _, e = fmt.Sscan(m.Values["id"].(string), &id); e != nil {
-					return e
-				}
-				if err := a.perform(ctx, id); err != nil {
-					return err
+				id, e1 := strconv.ParseInt(fmt.Sprint(m.Values["id"]), 10, 64)
+				attempt, e2 := strconv.Atoi(fmt.Sprint(m.Values["attempt"]))
+				// A legacy message has no generation. SQL will republish it at lease expiry.
+				if e1 == nil && e2 == nil && id > 0 && attempt >= 0 {
+					if err := a.perform(ctx, id, attempt); err != nil {
+						return err
+					}
+				} else {
+					slog.Warn("discard invalid job notification", "stream_id", m.ID)
 				}
 				if err := a.Redis.XDel(ctx, stream, m.ID).Err(); err != nil {
 					return err

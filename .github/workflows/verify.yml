@@ -37,7 +37,10 @@ jobs:
         run: |
           cd "$RUNNER_TEMP"
           KILN_LOCAL="$GITHUB_WORKSPACE" ./kiln new smoke
-          cd smoke/web
+          cd smoke
+          "$RUNNER_TEMP/kiln" generate resource Book title:string cents:integer
+          go test ./...
+          cd web
           npm install
           npm test
           npm run build

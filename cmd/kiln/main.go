@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"go/format"
 	"io/fs"
+	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -20,7 +22,7 @@ import (
 //go:embed all:base all:addons all:cloud
 var scaffold embed.FS
 
-const version = "v0.2.0"
+const version = "v0.2.1"
 
 // A checkout build can supply its local source path with -ldflags.
 var localSource string
@@ -112,12 +114,27 @@ func setup() {
 	}
 	syncApp()
 	tidyModule()
+	installWeb()
+	run("go", "run", "./cmd/server", "migrate")
+}
+func installWeb() {
 	if exists("web/package-lock.json") {
 		run("npm", "--prefix", "web", "ci")
 	} else {
 		run("npm", "--prefix", "web", "install")
 	}
-	run("go", "run", "./cmd/server", "migrate")
+}
+func webDev() {
+	if !exists("web/generated/kiln/build.mjs") {
+		syncApp()
+	}
+	if !exists("web/node_modules/esbuild") {
+		installWeb()
+	}
+	node, err := exec.LookPath("node")
+	must(err)
+	must(os.Chdir("web"))
+	must(syscall.Exec(node, []string{node, "generated/kiln/build.mjs", "--dev"}, os.Environ()))
 }
 func stamp() time.Time {
 	var t time.Time
@@ -133,6 +150,47 @@ func stamp() time.Time {
 	}
 	return t
 }
+
+// Wait for the local Go process and its stores before accepting SSR requests.
+func waitForAPI(stop <-chan os.Signal) bool {
+	addr := os.Getenv("API_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	must(err)
+	switch host {
+	case "", "0.0.0.0":
+		host = "127.0.0.1"
+	case "::":
+		host = "::1"
+	}
+	origin := "http://" + net.JoinHostPort(host, port)
+	if os.Getenv("API_ORIGIN") == "" {
+		must(os.Setenv("API_ORIGIN", origin))
+	}
+	client := http.Client{Timeout: time.Second}
+	defer client.CloseIdleConnections()
+	deadline := time.NewTimer(30 * time.Second)
+	defer deadline.Stop()
+	for {
+		select {
+		case <-stop:
+			return false
+		case <-deadline.C:
+			panic("API did not become ready at " + origin + "/readyz within 30s. Check the API log and database connections.")
+		case <-time.After(100 * time.Millisecond):
+			resp, err := client.Get(origin + "/readyz")
+			if err == nil {
+				resp.Body.Close()
+				if resp.StatusCode == http.StatusOK {
+					return true
+				}
+			}
+		}
+	}
+}
+
 func dev() {
 	if !exists("web/node_modules") {
 		setup()
@@ -149,12 +207,16 @@ func dev() {
 		return c
 	}
 	end := func(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGTERM); c.Wait() }
-	web := start("npm", "--prefix", "web", "run", "dev")
-	defer end(web)
 	run("go", "build", "-o", ".kiln/server", "./cmd/server")
 	api := start(".kiln/server")
+	defer func() { end(api) }()
+	if !waitForAPI(stop) {
+		return
+	}
 	worker := start(".kiln/server", "worker")
-	defer func() { end(api); end(worker) }()
+	defer func() { end(worker) }()
+	web := start("npm", "--prefix", "web", "run", "dev")
+	defer end(web)
 	previous := stamp()
 	for {
 		select {
@@ -206,7 +268,8 @@ func main() {
 		}
 		syncApp()
 		tidyModule()
-		fmt.Println("cd", x, "&& kiln dev")
+		fmt.Println("cd", x, "&& kiln dev --web")
+		fmt.Println("Quickstart: /docs/quickstart  |  Full stack: kiln dev")
 		return
 	}
 	load()
@@ -217,7 +280,14 @@ func main() {
 	case "setup":
 		setup()
 	case "dev":
-		dev()
+		switch x {
+		case "--web":
+			webDev()
+		case "":
+			dev()
+		default:
+			panic("usage: kiln dev [--web]")
+		}
 	case "sync":
 		syncApp()
 	case "fmt":
@@ -265,6 +335,6 @@ func main() {
 	case "version":
 		fmt.Println(version)
 	default:
-		fmt.Println("kiln new NAME | setup | dev | sync | fmt | routes | services | models | generate resource NAME fields... | db generate|migrate|seed | add mongodb|payload | infra init aws|azure")
+		fmt.Println("kiln new NAME | setup | dev [--web] | sync | fmt | routes | services | models | generate resource NAME fields... | db generate|migrate|seed | add mongodb|payload | infra init aws|azure")
 	}
 }

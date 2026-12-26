@@ -6,9 +6,9 @@ Write a Go method, put its controller in the right folder, and call it from a Re
 
 **v0.2 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
 
-[Developer guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
+[Quickstart](docs/quickstart.md) · [Developer guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
 
-## Quick start
+## Start a full-stack project
 
 Use macOS or Linux, Go 1.25.6 or later, Node 24.22.3 or later in the 24.x line, npm, and Docker with Compose. Put your Go bin directory on PATH.
 
@@ -29,6 +29,7 @@ To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or 
 | Command | Behavior |
 |---|---|
 | `kiln setup` | Starts local dependencies, generates the contract, installs the web app and migrates |
+| `kiln dev --web` | Installs missing web dependencies and starts only the web server. No Docker or data stores needed for static pages. |
 | `kiln dev` | Runs the Kiln web watcher, the API and a worker, rebuilding Go on application changes |
 | `kiln g service Inventory` | Creates a discoverable service |
 | `kiln g resource Product name:string price:decimal` | Creates an Ent schema, service, controller, CRUD page and test |
@@ -42,7 +43,7 @@ To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or 
 
 ## Documentation
 
-Visit [the local guide](http://127.0.0.1:3000/docs) in Loam or a new application generated from the main branch. The guide includes topic search, a working book catalog example and troubleshooting steps. The pages live in `web/app/docs` and can be edited or removed like any other route. For the version bundled with this source tree, install the CLI with `go install github.com/tyharg/kiln/cmd/kiln@main`.
+Read the [quickstart](docs/quickstart.md) or open [the running documentation](http://127.0.0.1:3000/docs/quickstart). The built-in guide includes search, a book catalog tutorial and troubleshooting. Its pages live in web/app/docs and can be edited or removed like other routes.
 
 ## Standalone web runtime
 

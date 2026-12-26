@@ -111,8 +111,11 @@ func TestIntegration(t *testing.T) {
 		}
 		return nil
 	}
-	for range 3 {
-		if e = a.perform(ctx, id); e != nil {
+	for i, attempt := range []int{0, 0, 1, 1} {
+		if i == 2 && calls != 1 {
+			t.Fatal("duplicate notification bypassed retry delay")
+		}
+		if e = a.perform(ctx, id, attempt); e != nil {
 			t.Fatal(e)
 		}
 	}

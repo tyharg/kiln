@@ -47,7 +47,7 @@ export default async function Detail({params}: {params: {slug: string}}) {
 }
 ```
 
-Kiln calls the page with plain params and searchParams objects. Await essential data there, before the status is committed. Use `redirect("/account")` for a local 303 response. Put slow secondary work inside an async child under React Suspense. Kiln pipes the shell as soon as React reports it ready. A late error cannot change the HTTP status. Disconnection or the 30-second render deadline aborts pending rendering.
+Kiln calls the page with plain params and searchParams objects. Await essential data there, before the status is committed. Use `redirect("/account")` for a local 303 response. Put slow secondary work inside an async child under React Suspense. Kiln pipes the shell as soon as React reports it ready. A late error cannot change the HTTP status. The 30-second render budget includes the initial page call. A timeout before headers yields 504. Set KILN_RENDER_TIMEOUT_MS to override it. Generated server clients receive the request abort signal. Pass requestSignal() to custom fetch calls to cancel their work on timeout or disconnect.
 
 A page can also export an async `action(form: URLSearchParams, props)` returning JSX for same-origin URL-encoded POST requests up to 1 MiB. Actions require an Origin matching Host. They must check authorization themselves. Go policies apply to Go handlers. All browser API calls under `/api/v1/` pass through the fixed upstream configured at runtime.
 

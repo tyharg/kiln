@@ -33,7 +33,7 @@ return kiln.Transaction(ctx, s.App.DB, func(tx *sql.Tx) error {
 
 ## Background processing
 
-Register a handler in services.Configure using `a.Jobs["order.paid"] = func(ctx context.Context, eventID int64, data json.RawMessage) error { ... }`. The worker leases pending Postgres rows and publishes their IDs to the kiln:jobs Redis Stream. It retries failed jobs with exponential delays. After six failed attempts a row is retained for inspection. Use eventID as an idempotency key for external providers. A crash after sending a message can cause duplicate delivery.
+Register a handler in services.Configure using `a.Jobs["order.paid"] = func(ctx context.Context, eventID int64, data json.RawMessage) error { ... }`. The worker leases pending Postgres rows and publishes their IDs and attempt numbers to the kiln:jobs Redis Stream. A stale notification cannot run a later attempt. Failed jobs retry after exponential delays. Drain older workers when upgrading. Legacy notifications without attempt numbers are discarded and republished after their SQL lease expires. After six failed attempts a row is retained for inspection. Use eventID as an idempotency key for external providers. A crash after sending a message can cause duplicate delivery.
 
 ```sql
 SELECT id, kind, last_error FROM kiln_outbox WHERE NOT done AND attempts >= 6;

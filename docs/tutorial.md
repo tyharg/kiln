@@ -75,3 +75,18 @@ Run `kiln fmt`, then `kiln routes`. The action is GET /api/v1/inventory. A signe
 ## Request binding
 
 Actions take a *kiln.Context and one plain input struct, and return a serializable result and error. Use kiln.Empty without input. Use string fields tagged `query:"q"` for GET filters, `ctx.Request.PathValue("id")` for identifiers, and JSON tags for request bodies. Unknown JSON fields and bodies over 1 MiB are rejected. Validation supports required, min and max for strings, integers and slices. Add Validate() error for business-specific checks. Use kiln.Fail for safe public errors.
+
+## Partial updates
+
+Generated PATCH inputs use kiln.Field[T] so an omitted property stays unchanged. Call Get() to distinguish an explicit zero from an absent property. A generated update with no changed fields returns 422. Null is rejected for these non-null scalar inputs.
+
+```go
+type PricePatch struct {
+    Cents kiln.Field[int] `json:"cents" validate:"min=0"`
+}
+
+// In the update service, q is the Ent update builder.
+if cents, present := in.Cents.Get(); present {
+    q.SetCents(cents)
+}
+```
