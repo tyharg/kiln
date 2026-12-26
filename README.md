@@ -6,7 +6,7 @@ Write a Go method, put its controller in the right folder, and call it from a Re
 
 **v0.2 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
 
-[Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
+[Developer guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
 
 ## Quick start
 
@@ -39,6 +39,10 @@ To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or 
 | `kiln add mongodb` | Enables the local MongoDB profile |
 | `kiln add payload` | Installs the optional editorial CMS |
 | `kiln infra init aws` or `kiln infra init azure` | Writes editable Terraform for that cloud |
+
+## Documentation
+
+Visit [the local guide](http://127.0.0.1:3000/docs) in Loam or a new application generated from the main branch. The guide includes topic search, a working book catalog example and troubleshooting steps. The pages live in `web/app/docs` and can be edited or removed like any other route. For the version bundled with this source tree, install the CLI with `go install github.com/tyharg/kiln/cmd/kiln@main`.
 
 ## Standalone web runtime
 
