@@ -1,0 +1,10 @@
+*.log
+.env*
+*.tfstate*
+*.tfvars*
+.terraform/
+/kiln
+.kiln/
+.DS_Store
+node_modules/
+.next/

@@ -1,0 +1,288 @@
+// Package kiln connects typed HTTP actions to a small application runtime.
+package kiln
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"reflect"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+
+	_ "github.com/lib/pq"
+	"github.com/redis/go-redis/v9"
+	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
+)
+
+type App struct {
+	DB         *sql.DB
+	Redis      *redis.Client
+	Mongo      *mongo.Database
+	Mux        *http.ServeMux
+	routes     []route
+	Policies   map[string]func(*Context) bool
+	Jobs       map[string]Job
+	Seed       func(context.Context) error
+	Migrate    func(context.Context) error
+	Middleware []func(http.Handler) http.Handler
+}
+
+func Env(k, fallback string) string {
+	if v := os.Getenv(k); v != "" {
+		return v
+	}
+	return fallback
+}
+func New() *App {
+	return &App{Mux: http.NewServeMux(), Jobs: map[string]Job{}, Policies: map[string]func(*Context) bool{
+		"user": func(c *Context) bool { return c.User.ID != "" }, "admin": func(c *Context) bool { return c.User.Role == "admin" && c.User.ID != "" }}}
+}
+func Open() (*App, error) {
+	a := New()
+	if os.Getenv("KILN_ENV") == "production" && (os.Getenv("DATABASE_URL") == "" || os.Getenv("REDIS_URL") == "") {
+		return nil, errors.New("set DATABASE_URL and REDIS_URL")
+	}
+	db, err := sql.Open("postgres", Env("DATABASE_URL", "postgres://kiln:kiln@127.0.0.1:5432/kiln?sslmode=disable"))
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(15)
+	db.SetMaxIdleConns(5)
+	db.SetConnMaxLifetime(30 * time.Minute)
+	a.DB = db
+	opt, err := redis.ParseURL(Env("REDIS_URL", "redis://127.0.0.1:6379"))
+	if err != nil {
+		return nil, err
+	}
+	a.Redis = redis.NewClient(opt)
+	if uri := os.Getenv("MONGODB_URI"); uri != "" {
+		client, err := mongo.Connect(options.Client().ApplyURI(uri).SetServerSelectionTimeout(3 * time.Second))
+		if err != nil {
+			return nil, err
+		}
+		a.Mongo = client.Database(Env("MONGO_DATABASE", "kiln"))
+	}
+	return a, nil
+}
+func (a *App) Close() {
+	if a.Mongo != nil {
+		a.Mongo.Client().Disconnect(context.Background())
+	}
+	if a.Redis != nil {
+		a.Redis.Close()
+	}
+	if a.DB != nil {
+		a.DB.Close()
+	}
+}
+
+type Context struct {
+	context.Context
+	Request *http.Request
+	Writer  http.ResponseWriter
+	User    Identity
+	App     *App
+}
+type Empty struct{}
+type Problem struct {
+	Status int    `json:"status"`
+	Detail string `json:"detail"`
+}
+
+func (p *Problem) Error() string        { return p.Detail }
+func Fail(status int, msg string) error { return &Problem{status, msg} }
+func respond(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	if status >= 400 {
+		w.Header().Set("Content-Type", "application/problem+json")
+	}
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		slog.Error("encode", "error", err)
+	}
+}
+func problem(w http.ResponseWriter, e error) {
+	var p *Problem
+	if !errors.As(e, &p) {
+		slog.Error("request failed", "error", e)
+		p = &Problem{500, "Internal server error"}
+	}
+	respond(w, p.Status, p)
+}
+func bind[I any](w http.ResponseWriter, r *http.Request, v *I) error {
+	if r.Method != "GET" && r.Method != "HEAD" && r.Method != "DELETE" && reflect.TypeFor[I]() != reflect.TypeFor[Empty]() {
+		if strings.Split(r.Header.Get("Content-Type"), ";")[0] != "application/json" {
+			return Fail(415, "Expected application/json")
+		}
+		d := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+		d.DisallowUnknownFields()
+		if d.Decode(v) != nil || d.Decode(new(any)) != io.EOF {
+			return Fail(400, "Invalid JSON body")
+		}
+	}
+	val := reflect.ValueOf(v).Elem()
+	for i := 0; i < val.NumField(); i++ {
+		f := val.Type().Field(i)
+		x := val.Field(i)
+		if key := f.Tag.Get("query"); key != "" {
+			x.SetString(r.URL.Query().Get(key))
+		}
+		for _, rule := range strings.Split(f.Tag.Get("validate"), ",") {
+			k, s, _ := strings.Cut(rule, "=")
+			bound, _ := strconv.Atoi(s)
+			var n int
+			switch x.Kind() {
+			case reflect.Int, reflect.Int64:
+				n = int(x.Int())
+			case reflect.String, reflect.Slice:
+				n = x.Len()
+			}
+			if k == "required" && x.IsZero() || k == "min" && n < bound || k == "max" && n > bound {
+				return Fail(422, f.Name+" failed "+rule)
+			}
+		}
+	}
+	if valid, ok := any(v).(interface{ Validate() error }); ok {
+		return valid.Validate()
+	}
+	return nil
+}
+func Handle[I, O any](a *App, method, path, op, policy string, fn func(*Context, I) (O, error)) {
+	status := 200
+	if method == "POST" {
+		status = 201
+	}
+	a.routes = append(a.routes, route{method, path, op, policy, status, reflect.TypeFor[I](), reflect.TypeFor[O]()})
+	a.Mux.HandleFunc(method+" "+path, func(w http.ResponseWriter, r *http.Request) {
+		c := &Context{Context: r.Context(), Request: r, Writer: w, App: a}
+		if a.Redis != nil {
+			user, err := c.identity()
+			if err != nil {
+				problem(w, err)
+				return
+			}
+			c.User = user
+		}
+		if policy != "" {
+			allow, ok := a.Policies[policy]
+			if !ok || !allow(c) {
+				code := 403
+				if c.User.ID == "" {
+					code = 401
+				}
+				problem(w, Fail(code, http.StatusText(code)))
+				return
+			}
+		}
+		var input I
+		if err := bind(w, r, &input); err != nil {
+			problem(w, err)
+			return
+		}
+		out, err := fn(c, input)
+		if err != nil {
+			problem(w, err)
+			return
+		}
+		respond(w, status, out)
+	})
+}
+func (a *App) Handler() http.Handler {
+	var h http.Handler = a.Mux
+	for i := len(a.Middleware) - 1; i >= 0; i-- {
+		h = a.Middleware[i](h)
+	}
+	safe := http.NewCrossOriginProtection().Handler(h)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		start := time.Now()
+		id := rand.Text()
+		w.Header().Set("X-Request-ID", id)
+		w.Header().Set("Cache-Control", "private, no-store")
+		defer func() {
+			if e := recover(); e != nil {
+				slog.Error("panic", "id", id, "error", e)
+				problem(w, Fail(500, "Internal server error"))
+			}
+			slog.Info("http", "id", id, "method", r.Method, "route", r.Pattern, "elapsed", time.Since(start))
+		}()
+		if r.URL.Path == "/healthz" {
+			respond(w, 200, "ok")
+			return
+		}
+		if r.URL.Path == "/readyz" {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if a.DB.PingContext(ctx) != nil || a.Redis.Ping(ctx).Err() != nil || (a.Mongo != nil && a.Mongo.Client().Ping(ctx, nil) != nil) {
+				problem(w, Fail(503, "Unavailable"))
+				return
+			}
+			respond(w, 200, "ready")
+			return
+		}
+		safe.ServeHTTP(w, r)
+	})
+}
+func (a *App) Run(mode string) error {
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer cancel()
+	if (mode == "serve" || mode == "worker") && os.Getenv("KILN_AUTO_MIGRATE") == "true" {
+		if err := a.applyMigrations(ctx); err != nil {
+			return err
+		}
+	}
+	switch mode {
+	case "contract":
+		return a.Contract("web/generated")
+	case "migrate":
+		return a.applyMigrations(ctx)
+	case "seed":
+		if a.Seed != nil {
+			return a.Seed(ctx)
+		}
+		return errors.New("define services.Seed")
+	case "worker":
+		return a.Work(ctx)
+	case "serve":
+		s := http.Server{Addr: Env("API_ADDR", "127.0.0.1:8080"), Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+		go func() {
+			<-ctx.Done()
+			stop, done := context.WithTimeout(context.Background(), 10*time.Second)
+			defer done()
+			s.Shutdown(stop)
+		}()
+		slog.Info("listening", "addr", s.Addr)
+		err := s.ListenAndServe()
+		if errors.Is(err, http.ErrServerClosed) {
+			return nil
+		}
+		return err
+	}
+	return fmt.Errorf("unknown command %q", mode)
+}
+
+// Hold a cross-process lock across both the SQL and Ent migration phases.
+func (a *App) applyMigrations(ctx context.Context) error {
+	return Transaction(ctx, a.DB, func(lock *sql.Tx) error {
+		if _, e := lock.ExecContext(ctx, "SELECT pg_advisory_xact_lock(4581371)"); e != nil {
+			return e
+		}
+		if e := a.migrate(ctx); e != nil {
+			return e
+		}
+		if a.Migrate != nil {
+			return a.Migrate(ctx)
+		}
+		return nil
+	})
+}
