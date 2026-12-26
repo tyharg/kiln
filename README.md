@@ -4,9 +4,9 @@
 
 Write a Go method, put its controller in the right folder, and call it from a React page rendered by Kiln. Kiln generates typed dependency wiring, HTTP routes, OpenAPI 3.1, and separate server and browser clients.
 
-**v0.3 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
+**v0.4 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
 
-[Kiln Docs](https://tyharg.com/kiln/) · [Quickstart](https://tyharg.com/kiln/quickstart/) · [Command line](https://tyharg.com/kiln/cli/) · [Offline guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
+[Kiln Docs](https://tyharg.com/kiln/) · [Quickstart](https://tyharg.com/kiln/quickstart/) · [Command line](https://tyharg.com/kiln/cli/) · [Hot reload](https://tyharg.com/kiln/reload/) · [Offline guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
 
 ## Start a full-stack project
 
@@ -26,12 +26,19 @@ Open [the generated products page](http://localhost:3000/products). Kiln starts 
 
 To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or the application's ignored .env file. Shell variables win. Use separate databases and Redis namespaces per application. Run one local project at a time on the default ports.
 
+## Edit and save
+
+Run `kiln s` and leave the page open. CSS updates in place. Compatible React client edits preserve state. Go and server page edits trigger a browser reload. If compilation fails, the last successful build stays available while you fix the error.
+
+Upgrading an app? Follow the [v0.4 upgrade steps](https://tyharg.com/kiln/reload/). Browser users will need to sign in again.
+
 ## Command line
 
 Run `kiln` to browse commands or `kiln help generate` for generators. Use `kiln s --web` to start without Docker. Project commands work from nested directories.
 
 | Command | Behavior |
 |---|---|
+| `kiln check --deploy` | Checks production settings offline and reports missing or unsafe values |
 | `kiln doctor` | Checks tools, dependencies, server wiring and database configuration |
 | `kiln g scaffold Book title:string --dry-run` | Previews resource files without writing |
 | `kiln g controller Reports` | Adds GET /api/v1/reports |

@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -22,7 +21,7 @@ import (
 //go:embed all:base all:addons all:cloud
 var scaffold embed.FS
 
-const version = "v0.3.0"
+const version = "v0.4.0"
 
 // A checkout build can supply its local source path with -ldflags.
 var localSource string
@@ -136,20 +135,6 @@ func webDev() {
 	must(os.Chdir("web"))
 	must(syscall.Exec(node, []string{node, "generated/kiln/build.mjs", "--dev"}, os.Environ()))
 }
-func stamp() time.Time {
-	var t time.Time
-	for _, dir := range []string{"app", "ent/schema"} {
-		filepath.WalkDir(dir, func(p string, d os.DirEntry, e error) error {
-			if e == nil {
-				if i, e := d.Info(); e == nil && i.ModTime().After(t) {
-					t = i.ModTime()
-				}
-			}
-			return nil
-		})
-	}
-	return t
-}
 
 // Wait for the local Go process and its stores before accepting SSR requests.
 func waitForAPI(stop <-chan os.Signal) bool {
@@ -191,51 +176,6 @@ func waitForAPI(stop <-chan os.Signal) bool {
 	}
 }
 
-func dev() {
-	if !exists("web/node_modules") {
-		setup()
-	} else {
-		infra()
-		syncApp()
-	}
-	stop := make(chan os.Signal, 1)
-	signal.Notify(stop, os.Interrupt, syscall.SIGTERM)
-	start := func(args ...string) *exec.Cmd {
-		c := command(args...)
-		c.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
-		must(c.Start())
-		return c
-	}
-	end := func(c *exec.Cmd) { syscall.Kill(-c.Process.Pid, syscall.SIGTERM); c.Wait() }
-	run("go", "build", "-o", ".kiln/server", "./cmd/server")
-	api := start(".kiln/server")
-	defer func() { end(api) }()
-	if !waitForAPI(stop) {
-		return
-	}
-	worker := start(".kiln/server", "worker")
-	defer func() { end(worker) }()
-	web := start("npm", "--prefix", "web", "run", "dev")
-	defer end(web)
-	previous := stamp()
-	for {
-		select {
-		case <-stop:
-			return
-		case <-time.After(time.Second):
-			if now := stamp(); now != previous {
-				previous = now
-				exe, _ := os.Executable()
-				if command(exe, "sync").Run() == nil && command("go", "build", "-o", ".kiln/server", "./cmd/server").Run() == nil {
-					end(api)
-					end(worker)
-					api = start(".kiln/server")
-					worker = start(".kiln/server", "worker")
-				}
-			}
-		}
-	}
-}
 func newApp(x string) {
 	if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(x) {
 		panic("expected a simple application name")

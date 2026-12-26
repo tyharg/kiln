@@ -14,6 +14,16 @@ docker build --target web -t kiln-web .
 
 The API image accepts serve, migrate, seed and worker. Keep the demo seed out of production. The web image includes the Kiln Node server, production dependencies and public assets. The supplied cloud templates run the web server, Go API, worker and cloudflared together on a shared network per replica. This keeps the API private and preserves the default loopback API proxy. Each replica scales as a unit. If splitting these services, supply an internal API_ORIGIN at runtime.
 
+## Production checks
+
+Load your deployment settings in a trusted shell and run `kiln check --deploy` from the project. It checks the environment offline and exits nonzero on failure. Set KILN_ENV=production and NODE_ENV=production. The development server refuses to start in either production mode. Use the compiled entry points.
+
+Set KILN_ALLOWED_HOSTS on the web and API services. For example, use `shop.example.org,127.0.0.1` when the web proxy preserves the public Host and SSR uses API_ORIGIN=http://127.0.0.1:8080. Include every legitimate internal hostname. Entries match exactly, without ports or wildcards. An unset value leaves host filtering disabled for compatibility. The API exempts GET and HEAD on /healthz and /readyz for internal probes. Restrict access to these paths at the edge.
+
+Verify TLS, credentials, allowed hosts, readiness and worker behavior in staging. The web proxy removes client-supplied forwarding headers. Apply per-IP throttling at the trusted edge. Use verified PostgreSQL TLS and secure Redis connections across networks. Keep the development server private.
+
+For a v0.4 upgrade, schedule a coordinated cutover for all API replicas. Existing browser sessions require a fresh login. Older Redis authentication records retain their original expiration and may still be accepted as bearer credentials until expiry. Revoke legacy credentials explicitly if your policy requires immediate invalidation.
+
 ## Cloudflare
 
 Create a remotely managed tunnel. Set a public hostname with service http://127.0.0.1:3000 and put TUNNEL_TOKEN in the cloud secret store. Replicas connect outbound. Keep inbound public ports closed. Allow outbound Cloudflare Tunnel traffic and access to registries and databases. Revalidate /_kiln assets on each release, bypass private and authenticated requests, /api, /admin, /cms-api, and previews. Do not enable HTML caching globally. Configure WAF and login throttling. Confirm streamed HTML and forwarded cookie behavior in staging.

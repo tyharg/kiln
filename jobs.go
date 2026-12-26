@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/lib/pq"
 	"github.com/redis/go-redis/v9"
 	"log/slog"
 	"os"
@@ -80,6 +81,15 @@ func (a *App) dispatch(ctx context.Context) error {
 	}
 	return rows.Err()
 }
+func invokeJob(ctx context.Context, fn Job, id int64, body json.RawMessage) (err error) {
+	defer func() {
+		if recover() != nil {
+			err = errors.New("job handler panicked")
+		}
+	}()
+	return fn(ctx, id, body)
+}
+
 func (a *App) perform(ctx context.Context, id int64, attempt int) error {
 	return Transaction(ctx, a.DB, func(tx *sql.Tx) error {
 		var kind string
@@ -95,10 +105,10 @@ func (a *App) perform(ctx context.Context, id int64, attempt int) error {
 		if !ok {
 			e = fmt.Errorf("no handler for %s", kind)
 		} else {
-			e = handler(ctx, id, body)
+			e = invokeJob(ctx, handler, id, body)
 		}
 		if e != nil {
-			slog.Warn("retry", "id", id, "error", e)
+			slog.Warn("retry", "id", id, "kind", kind, "attempt", attempt+1, "error_type", fmt.Sprintf("%T", e))
 			_, e = tx.ExecContext(ctx, `UPDATE kiln_outbox SET attempts=attempts+1,last_error=$2,due=now()+power(2,attempts)*interval '1 second' WHERE id=$1`, id, e.Error())
 			return e
 		}
@@ -107,32 +117,62 @@ func (a *App) perform(ctx context.Context, id int64, attempt int) error {
 	})
 }
 func (a *App) Work(ctx context.Context) error {
+	delay := time.Second
 	for ctx.Err() == nil {
-		if err := a.dispatch(ctx); err != nil {
-			return err
-		}
-		messages, e := a.Redis.XRead(ctx, &redis.XReadArgs{Streams: []string{stream, "0"}, Count: 50, Block: time.Second}).Result()
-		if errors.Is(e, redis.Nil) {
+		err := a.workBatch(ctx)
+		if err == nil {
+			delay = time.Second
 			continue
 		}
-		if e != nil {
-			return e
+		var sqlErr *pq.Error
+		if errors.As(err, &sqlErr) {
+			if sqlErr.Code == "42P01" {
+				return errors.New("job tables missing. Run kiln db migrate before starting the worker")
+			}
+			if sqlErr.Code.Class() == "42" {
+				return fmt.Errorf("worker database error (%s)", sqlErr.Code)
+			}
 		}
-		for _, s := range messages {
-			for _, m := range s.Messages {
-				id, e1 := strconv.ParseInt(fmt.Sprint(m.Values["id"]), 10, 64)
-				attempt, e2 := strconv.Atoi(fmt.Sprint(m.Values["attempt"]))
-				// A legacy message has no generation. SQL will republish it at lease expiry.
-				if e1 == nil && e2 == nil && id > 0 && attempt >= 0 {
-					if err := a.perform(ctx, id, attempt); err != nil {
-						return err
-					}
-				} else {
-					slog.Warn("discard invalid job notification", "stream_id", m.ID)
-				}
-				if err := a.Redis.XDel(ctx, stream, m.ID).Err(); err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		slog.Warn("worker unavailable", "retry_in", delay, "error_type", fmt.Sprintf("%T", err))
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(delay):
+		}
+		delay = min(30*time.Second, delay*2)
+	}
+	return nil
+}
+
+func (a *App) workBatch(ctx context.Context) error {
+	if err := a.dispatch(ctx); err != nil {
+		return err
+	}
+
+	messages, e := a.Redis.XRead(ctx, &redis.XReadArgs{Streams: []string{stream, "0"}, Count: 50, Block: time.Second}).Result()
+	if errors.Is(e, redis.Nil) {
+		return nil
+	}
+	if e != nil {
+		return e
+	}
+	for _, s := range messages {
+		for _, m := range s.Messages {
+			id, e1 := strconv.ParseInt(fmt.Sprint(m.Values["id"]), 10, 64)
+			attempt, e2 := strconv.Atoi(fmt.Sprint(m.Values["attempt"]))
+			// A legacy message has no generation. SQL will republish it at lease expiry.
+			if e1 == nil && e2 == nil && id > 0 && attempt >= 0 {
+				if err := a.perform(ctx, id, attempt); err != nil {
 					return err
 				}
+			} else {
+				slog.Warn("discard invalid job notification", "stream_id", m.ID)
+			}
+			if err := a.Redis.XDel(ctx, stream, m.ID).Err(); err != nil {
+				return err
 			}
 		}
 	}

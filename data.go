@@ -31,33 +31,67 @@ func (a *App) Token(ctx context.Context, u Identity, ttl time.Duration) (string,
 	token := rand.Text()
 	return token, Put(ctx, a.Redis, authKey(token), u, ttl)
 }
+func sessionKey(token string) string {
+	return fmt.Sprintf("kiln:session:%x", sha256.Sum256([]byte(token)))
+}
+func sessionCookie(value string, maxAge int) *http.Cookie {
+	return &http.Cookie{Name: "kiln", Value: value, Path: "/", HttpOnly: true, Secure: os.Getenv("KILN_ENV") == "production", SameSite: http.SameSiteLaxMode, MaxAge: maxAge}
+}
 func (c *Context) Login(u Identity) error {
-	t, e := c.App.Token(c, u, 24*time.Hour)
-	if e != nil {
-		return e
+	if u.ID == "" {
+		return errors.New("session identity required")
 	}
-	http.SetCookie(c.Writer, &http.Cookie{Name: "kiln", Value: t, Path: "/", HttpOnly: true, Secure: os.Getenv("KILN_ENV") == "production", SameSite: http.SameSiteLaxMode, MaxAge: 86400})
+	token := rand.Text()
+	body, err := json.Marshal(u)
+	if err != nil {
+		return err
+	}
+	_, err = c.App.Redis.TxPipelined(c, func(p redis.Pipeliner) error {
+		if old, e := c.Request.Cookie("kiln"); e == nil && old.Value != "" {
+			p.Del(c, sessionKey(old.Value))
+		}
+		p.Set(c, sessionKey(token), body, 24*time.Hour)
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+	http.SetCookie(c.Writer, sessionCookie(token, 86400))
 	return nil
 }
-func (c *Context) token() string {
-	if t, ok := strings.CutPrefix(c.Request.Header.Get("Authorization"), "Bearer "); ok {
-		return t
+
+// An explicit Authorization header always takes precedence. Invalid bearer
+// credentials never silently authenticate a different browser identity.
+func (c *Context) credential() (key string, bearer bool) {
+	values := c.Request.Header.Values("Authorization")
+	if len(values) > 0 {
+		scheme, token, ok := strings.Cut(values[0], " ")
+		if len(values) != 1 || !ok || !strings.EqualFold(scheme, "Bearer") || token == "" || strings.ContainsAny(token, " \t") {
+			return "", true
+		}
+		return authKey(token), true
 	}
-	if k, e := c.Request.Cookie("kiln"); e == nil {
-		return k.Value
+	if k, err := c.Request.Cookie("kiln"); err == nil && k.Value != "" {
+		return sessionKey(k.Value), false
 	}
-	return ""
+	return "", false
 }
 func (c *Context) Logout() error {
-	http.SetCookie(c.Writer, &http.Cookie{Name: "kiln", Path: "/", HttpOnly: true, MaxAge: -1})
-	return c.App.Redis.Del(c, authKey(c.token())).Err()
+	key, bearer := c.credential()
+	if !bearer {
+		http.SetCookie(c.Writer, sessionCookie("", -1))
+	}
+	if key == "" {
+		return nil
+	}
+	return c.App.Redis.Del(c, key).Err()
 }
 func (c *Context) identity() (Identity, error) {
-	t := c.token()
-	if t == "" {
+	key, _ := c.credential()
+	if key == "" {
 		return Identity{}, nil
 	}
-	u, e := Get[Identity](c, c.App.Redis, authKey(t))
+	u, e := Get[Identity](c, c.App.Redis, key)
 	if errors.Is(e, redis.Nil) {
 		return Identity{}, nil
 	}
@@ -82,6 +116,9 @@ func Get[T any](ctx context.Context, r *redis.Client, key string) (T, error) {
 var limitScript = redis.NewScript(`local n=redis.call('INCR',KEYS[1]); if n==1 then redis.call('PEXPIRE',KEYS[1],ARGV[1]) end; return n`)
 
 func (a *App) Limit(ctx context.Context, key string, max int, window time.Duration) error {
+	if max < 1 || window < time.Millisecond || key == "" {
+		return errors.New("rate limit requires a key, positive maximum and window of at least 1ms")
+	}
 	n, e := limitScript.Run(ctx, a.Redis, []string{"kiln:limit:" + key}, window.Milliseconds()).Int()
 	if e != nil {
 		return e

@@ -165,6 +165,9 @@ func serverCmd() *cobra.Command {
 	var web bool
 	var port, api int
 	cmd := appAction("server", "Run the development server and watch for changes", func() {
+		if os.Getenv("KILN_ENV") == "production" || os.Getenv("NODE_ENV") == "production" {
+			panic("development server disabled in production. Run kiln build and start the compiled services")
+		}
 		if port != 0 {
 			must(os.Setenv("PORT", fmt.Sprint(port)))
 		}

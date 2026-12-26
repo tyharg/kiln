@@ -95,6 +95,57 @@ source <(kiln completion zsh)
 
 For Bash, Fish and PowerShell, run kiln completion --help for the supported shells and kiln completion bash --help for shell-specific instructions.
 
+## Hot reload
+
+Keep the browser open while editing a page, a client component or the Go API.
+
+### Start the watcher
+
+From your project, run kiln s for the full stack. For pages that need no API, use kiln s --web instead. Open the local URL and save a file in web/app.
+
+```sh
+kiln s
+```
+
+Keep the development server on loopback. Its error overlay may include source code. Use kiln build for deployment.
+
+### What changes on save
+
+Edit a CSS rule to see the new style without losing focus. Edit the label of an exported “use client” component to keep compatible React state. Changing hooks or exports can reset state. Server pages, layouts and Go changes reload the document, so unsaved form input can be lost.
+
+Kiln does not replay POST submissions. Return to a GET page after a form action to resume live updates.
+
+### Recover from a build error
+
+The last successful build stays available after a compile error. Read the browser message and terminal output, fix the file and save again. The overlay clears on recovery. If the API cannot start, check its logs and run kiln doctor.
+
+The watcher never runs migrations. After editing a schema, stop the server, review the migration, run kiln db migrate and restart. Restart after changing environment variables or dependencies.
+
+### Upgrade an existing project
+
+Commit local edits first. From the project root, update both the CLI and the Go module, install React Refresh for development and sync the generated runtime. Review the generated files and lockfile before committing.
+
+```sh
+go install github.com/tyharg/kiln/cmd/kiln@v0.4.0
+go get github.com/tyharg/kiln@v0.4.0
+go mod tidy
+npm --prefix web install --save-dev --save-exact react-refresh@0.19.0
+kiln sync
+kiln s
+```
+
+Upgrading from v0.3 or earlier signs browser users out once. New browser sessions and bearer tokens use separate Redis keys. Deploy all API replicas together to avoid inconsistent sign-in during the transition.
+
+### Check production settings
+
+Run this command with the deployment environment loaded. Set KILN_ENV and NODE_ENV to production. Set KILN_ALLOWED_HOSTS to the public hostname and internal API hostname, separated by commas without ports. Include the host used by API_ORIGIN.
+
+```sh
+kiln check --deploy
+```
+
+The check runs offline. Verify database connections, TLS, reverse proxy behavior and worker processing in staging.
+
 ## Book catalog
 
 Kiln builds web applications with Go and React. Start with a small book catalog to see how a page, a database table and an API fit together.
@@ -142,7 +193,7 @@ A page is a React component in a folder. Kiln turns the folder name into a URL a
 
 ### Make a page
 
-Create web/app/about/page.tsx and paste this component into it. Refresh /about after the development server rebuilds.
+Create web/app/about/page.tsx and paste this component into it. Save the file and open /about. Further edits appear automatically.
 
 ```tsx
 export default function About() {

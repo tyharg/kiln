@@ -13,6 +13,7 @@ Use an ignored .env file at the application root for local CLI commands. Use act
 | PAYLOAD_DATABASE_URI | Separate MongoDB database for editorial collections |
 | PAYLOAD_SECRET | Random persistent CMS secret |
 | PAYLOAD_EDITOR_TOKEN | Separate random credential for the optional page editor |
+| KILN_ALLOWED_HOSTS | Comma-separated exact web and API hostnames without ports |
 | KILN_ENV | Set production to require explicit SQL and Redis URLs and secure session cookies |
 | KILN_AUTO_MIGRATE | Set true for serialized additive migrations on startup |
 
@@ -40,6 +41,10 @@ SELECT id, kind, last_error FROM kiln_outbox WHERE NOT done AND attempts >= 6;
 -- After correcting the failure, retry one selected event.
 UPDATE kiln_outbox SET attempts=0, due=now() WHERE id=123 AND NOT done;
 ```
+
+Browser sign-in rotates the session identifier and removes the old session in a Redis transaction. Sessions expire after 24 hours. The cookie is HttpOnly, SameSite=Lax and Secure in production. An explicit Authorization header takes precedence, even when invalid. Logout revokes the presented credential. Version 0.4 separates new sessions from bearer keys, so existing browser users need to sign in again.
+
+Worker handlers should be idempotent. A handler panic consumes a retry attempt. A temporary store failure backs off from one second to 30 seconds. If the outbox schema is missing, run `kiln db migrate` before restarting the worker.
 
 Use a dedicated Redis database per application. Configure persistence and a no-eviction policy for sessions and jobs. Cache helpers are kiln.Put and kiln.Get[T]. App.Limit implements a fixed-window counter. This release shares one Redis connection pool. Avoid filling it with unbounded cached content.
 

@@ -156,8 +156,12 @@ func inspectCmd(kind string) *cobra.Command {
 }
 
 func doctorCmd() *cobra.Command {
-	var web bool
+	var web, deploy bool
 	cmd := appAction("doctor", "Check local tools, dependencies and project wiring", func() {
+		if deploy {
+			checkDeployment()
+			return
+		}
 		failed := false
 		check := func(ok bool, label, hint string) {
 			if ok {
@@ -199,6 +203,8 @@ func doctorCmd() *cobra.Command {
 		}
 	})
 	cmd.Aliases = []string{"check"}
+	cmd.Flags().BoolVar(&deploy, "deploy", false, "Check production environment settings without connecting or printing secrets")
 	cmd.Flags().BoolVar(&web, "web", false, "Skip API and database configuration checks")
+	cmd.MarkFlagsMutuallyExclusive("web", "deploy")
 	return cmd
 }

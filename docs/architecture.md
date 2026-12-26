@@ -57,6 +57,10 @@ Mark interactive modules with a leading `"use client"` directive. Export React c
 
 The build rejects server SDK imports from client modules. Server pages can call publicApi without credentials or create a per-request client using `await serverApi()`. AsyncLocalStorage isolates incoming requests. Only the kiln and guest cookies are forwarded to the configured API origin. Never store an authenticated client at module scope.
 
-The dev watcher rebuilds and restarts the Node process when page files change. Refresh the browser to load the new build.
+In development a loopback supervisor owns the listening socket and an EventSource stream at /_kiln/events. Each rebuild creates a private bundle directory. A new SSR process binds an ephemeral port and acknowledges readiness over IPC before the supervisor switches requests to it. The old server drains pending requests. A compile error leaves the previous process in service.
+
+Stylesheets swap after loading. Client modules with compatible exports register with a shared React Refresh runtime. Server changes, missed revisions and incompatible boundaries reload the document. Only GET documents receive the reload client, so form submissions cannot be replayed by a file edit. Production builds omit the event stream and refresh runtime.
+
+The CLI samples the application and Ent schema trees plus go.mod and go.sum every 350 ms. On a change it regenerates bindings and compiles a replacement before stopping the API and worker. The web supervisor waits for the Go readiness marker before announcing the new application. A successful compile followed by a failed startup can still interrupt development. No migration is applied by the watcher.
 
 Use named exports in web/components, lib and hooks. After installing npm dependencies, kiln fmt resolves unambiguous missing names under web/app. It leaves duplicate names unresolved and excludes the generated server client from client components. Review generated import edits before committing.

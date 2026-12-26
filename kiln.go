@@ -64,13 +64,15 @@ func Open() (*App, error) {
 	a.DB = db
 	opt, err := redis.ParseURL(Env("REDIS_URL", "redis://127.0.0.1:6379"))
 	if err != nil {
-		return nil, err
+		a.Close()
+		return nil, errors.New("invalid REDIS_URL")
 	}
 	a.Redis = redis.NewClient(opt)
 	if uri := os.Getenv("MONGODB_URI"); uri != "" {
 		client, err := mongo.Connect(options.Client().ApplyURI(uri).SetServerSelectionTimeout(3 * time.Second))
 		if err != nil {
-			return nil, err
+			a.Close()
+			return nil, errors.New("invalid MONGODB_URI")
 		}
 		a.Mongo = client.Database(Env("MONGO_DATABASE", "kiln"))
 	}
@@ -78,7 +80,9 @@ func Open() (*App, error) {
 }
 func (a *App) Close() {
 	if a.Mongo != nil {
-		a.Mongo.Client().Disconnect(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		a.Mongo.Client().Disconnect(ctx)
 	}
 	if a.Redis != nil {
 		a.Redis.Close()
@@ -122,8 +126,8 @@ func respond(w http.ResponseWriter, status int, value any) {
 }
 func problem(w http.ResponseWriter, e error) {
 	var p *Problem
-	if !errors.As(e, &p) {
-		slog.Error("request failed", "error", e)
+	if !errors.As(e, &p) || p == nil || p.Status < 400 || p.Status > 599 {
+		slog.Error("request failed", "id", w.Header().Get("X-Request-ID"), "type", fmt.Sprintf("%T", e))
 		p = &Problem{500, "Internal server error"}
 	}
 	respond(w, p.Status, p)
@@ -244,19 +248,36 @@ func (a *App) Handler() http.Handler {
 	for i := len(a.Middleware) - 1; i >= 0; i-- {
 		h = a.Middleware[i](h)
 	}
-	safe := http.NewCrossOriginProtection().Handler(h)
+	protection := http.NewCrossOriginProtection()
+	protection.SetDenyHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { problem(w, Fail(403, "Cross-origin request denied")) }))
+	safe := protection.Handler(h)
+	allowHost := hostPolicy()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
+		log := &responseLog{ResponseWriter: w}
+		w = log
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
+		w.Header().Set("X-Frame-Options", "SAMEORIGIN")
 		id := rand.Text()
 		w.Header().Set("X-Request-ID", id)
 		w.Header().Set("Cache-Control", "private, no-store")
 		defer func() {
 			if e := recover(); e != nil {
-				slog.Error("panic", "id", id, "error", e)
-				problem(w, Fail(500, "Internal server error"))
+				log.recoverRequest(id, e)
 			}
-			slog.Info("http", "id", id, "method", r.Method, "route", r.Pattern, "elapsed", time.Since(start))
+			slog.Info("http", "id", id, "method", r.Method, "route", r.Pattern, "status", log.status, "elapsed", time.Since(start))
 		}()
+		probe := r.URL.Path == "/healthz" || r.URL.Path == "/readyz"
+		if probe && r.Method != "GET" && r.Method != "HEAD" {
+			w.Header().Set("Allow", "GET, HEAD")
+			problem(w, Fail(405, "Method not allowed"))
+			return
+		}
+		if !probe && !allowHost(r.Host) {
+			problem(w, Fail(400, "Unrecognized host"))
+			return
+		}
 		if r.URL.Path == "/healthz" {
 			respond(w, 200, "ok")
 			return
@@ -264,7 +285,7 @@ func (a *App) Handler() http.Handler {
 		if r.URL.Path == "/readyz" {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			defer cancel()
-			if a.DB.PingContext(ctx) != nil || a.Redis.Ping(ctx).Err() != nil || (a.Mongo != nil && a.Mongo.Client().Ping(ctx, nil) != nil) {
+			if a.DB == nil || a.Redis == nil || a.DB.PingContext(ctx) != nil || a.Redis.Ping(ctx).Err() != nil || (a.Mongo != nil && a.Mongo.Client().Ping(ctx, nil) != nil) {
 				problem(w, Fail(503, "Unavailable"))
 				return
 			}
@@ -295,7 +316,7 @@ func (a *App) Run(mode string) error {
 	case "worker":
 		return a.Work(ctx)
 	case "serve":
-		s := http.Server{Addr: Env("API_ADDR", "127.0.0.1:8080"), Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
+		s := http.Server{MaxHeaderBytes: 64 << 10, Addr: Env("API_ADDR", "127.0.0.1:8080"), Handler: a.Handler(), ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 20 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 		drained := make(chan error, 1)
 		go func() {
 			<-ctx.Done()
@@ -315,6 +336,9 @@ func (a *App) Run(mode string) error {
 
 // Hold a cross-process lock across both the SQL and Ent migration phases.
 func (a *App) applyMigrations(ctx context.Context) error {
+	if a.DB.Stats().MaxOpenConnections == 1 {
+		return errors.New("migrations require at least two PostgreSQL connections for the lock and schema changes")
+	}
 	return Transaction(ctx, a.DB, func(lock *sql.Tx) error {
 		if _, e := lock.ExecContext(ctx, "SELECT pg_advisory_xact_lock(4581371)"); e != nil {
 			return e
