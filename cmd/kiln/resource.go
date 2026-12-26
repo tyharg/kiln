@@ -7,16 +7,30 @@ import (
 	"strings"
 )
 
-func generate(kind, name string, fields []string) {
-	valid := regexp.MustCompile(`^[A-Z][a-zA-Z0-9]*$`)
-	if !valid.MatchString(name) {
-		panic("use an exported Go name")
+func generate(kind, name string, fields []string, preview bool) {
+	if kind == "page" || kind == "migration" {
+		generateFile(kind, name, preview)
+		return
 	}
+	validateName(name)
 	slug := strings.ToLower(name)
 	mod := strings.Fields(string(read("go.mod")))[1]
-	if kind == "service" {
-		create("app/services/"+slug+"_service.go", "package services\ntype "+name+" struct{}")
-		syncApp()
+	if kind == "service" || kind == "controller" {
+		path := "app/services/" + slug + "_service.go"
+		body := "package services\ntype " + name + " struct{}"
+		if kind == "controller" {
+			path = "app/controllers/" + slug + "_controller.go"
+			body = fmt.Sprintf(`package controllers
+import "github.com/tyharg/kiln"
+type %[1]sController struct{}
+func(c *%[1]sController) Index(ctx *kiln.Context, _ kiln.Empty) (string,error) {
+    return "%[1]s",nil
+}`, name)
+		}
+		if emitFile(path, body, preview) {
+			syncApp()
+		}
+
 		return
 	}
 	if kind != "resource" || len(fields) == 0 {
@@ -107,13 +121,17 @@ func generate(kind, name string, fields []string) {
  import("testing";"MODULE/ent")
  func TestMODELView(t *testing.T){v,e:=viewMODEL(&ent.MODEL{ID:42},nil);if e!=nil||v.ID!=42{t.Fatal(v,e)}}`,
 	}
+	checkPage(slug + "s")
 	for file := range templates {
 		if path := rep.Replace(file); exists(path) {
 			panic("already exists: " + path)
 		}
 	}
 	for _, file := range keys(templates) {
-		create(rep.Replace(file), rep.Replace(templates[file]))
+		emitFile(rep.Replace(file), rep.Replace(templates[file]), preview)
+	}
+	if preview {
+		return
 	}
 	generateEnt()
 	syncApp()

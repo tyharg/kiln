@@ -7,12 +7,12 @@ Create a Kiln app, run it locally and change your first server-rendered page. Yo
 On macOS or Linux, install Go 1.25.6 or later and Node.js 24 with npm. From the directory where you keep projects, run the following commands.
 
 ```sh
-go install github.com/tyharg/kiln/cmd/kiln@v0.2.1
+go install github.com/tyharg/kiln/cmd/kiln@v0.3.0
 export PATH="$(go env GOPATH)/bin:$PATH"
 kiln version
 ```
 
-The last command should print v0.2.1. Add the export line to your shell profile if you want kiln on your path in future terminals.
+The last command should print v0.3.0. Add the export line to your shell profile if you want kiln on your path in future terminals.
 
 ## Start a new app
 
@@ -64,4 +64,4 @@ kiln dev
 
 Open http://127.0.0.1:3000 and choose a product. The example includes a cart, demo accounts and simulated checkout. The guide stays available at /docs.
 
-[Developer guide](guide.md) · [Open the local guide](http://127.0.0.1:3000/docs/quickstart)
+[Command line](https://tyharg.com/kiln/cli/) · [Developer guide](guide.md) · [Open the local guide](http://127.0.0.1:3000/docs/quickstart)

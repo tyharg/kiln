@@ -4,9 +4,9 @@
 
 Write a Go method, put its controller in the right folder, and call it from a React page rendered by Kiln. Kiln generates typed dependency wiring, HTTP routes, OpenAPI 3.1, and separate server and browser clients.
 
-**v0.2 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
+**v0.3 · Experimental.** Use this release for prototypes. The API and generated project layout can change. Review access policies and migration plans before use with real customer data.
 
-[Kiln Docs](https://tyharg.com/kiln/) · [Quickstart](https://tyharg.com/kiln/quickstart/) · [Offline guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
+[Kiln Docs](https://tyharg.com/kiln/) · [Quickstart](https://tyharg.com/kiln/quickstart/) · [Command line](https://tyharg.com/kiln/cli/) · [Offline guide](docs/guide.md) · [Build a feature](docs/tutorial.md) · [Architecture](docs/architecture.md) · [Storage and jobs](docs/data.md) · [Deployment](docs/deployment.md) · [Loam storefront](https://github.com/tyharg/kiln-storefront)
 
 ## Start a full-stack project
 
@@ -26,8 +26,22 @@ Open [the generated products page](http://localhost:3000/products). Kiln starts 
 
 To use existing databases, set both DATABASE_URL and REDIS_URL in your shell or the application's ignored .env file. Shell variables win. Use separate databases and Redis namespaces per application. Run one local project at a time on the default ports.
 
+## Command line
+
+Run `kiln` to browse commands or `kiln help generate` for generators. Use `kiln s --web` to start without Docker. Project commands work from nested directories.
+
 | Command | Behavior |
 |---|---|
+| `kiln doctor` | Checks tools, dependencies, server wiring and database configuration |
+| `kiln g scaffold Book title:string --dry-run` | Previews resource files without writing |
+| `kiln g controller Reports` | Adds GET /api/v1/reports |
+| `kiln g page 'authors/[name]'` | Creates a dynamic server-rendered page |
+| `kiln g migration add_book_index` | Creates a timestamped SQL file |
+| `kiln db:status` | Reads SQL migration status from PostgreSQL |
+| `kiln routes -g books --json` | Filters API and page routes for scripts |
+| `kiln test --race` | Runs Go tests with race detection, web tests and TypeScript checks |
+| `kiln build` | Builds the API and production web bundle |
+| `kiln completion zsh` | Prints a shell completion script |
 | `kiln setup` | Starts local dependencies, generates the contract, installs the web app and migrates |
 | `kiln dev --web` | Installs missing web dependencies and starts only the web server. No Docker or data stores needed for static pages. |
 | `kiln dev` | Runs the Kiln web watcher, the API and a worker, rebuilding Go on application changes |

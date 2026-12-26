@@ -10,7 +10,7 @@ func TestDiscovery(t *testing.T) {
 	write("go.mod", "module sample\n")
 	write("app/services/orders_service.go", "package services;type Orders struct{}")
 	write("app/controllers/orders/by_id/cancel_controller.go", "package cancel;type CancelController struct{Orders *services.Orders};func(c *CancelController)Post(){}")
-	s := wiring("sync")
+	s := discover(nil)
 	if !strings.Contains(s, "/orders/{id}/cancel") || !strings.Contains(s, "Orders: vservicesOrders") {
 		t.Fatal(s)
 	}
@@ -20,5 +20,5 @@ func TestDiscovery(t *testing.T) {
 			t.Fatal("cycle accepted")
 		}
 	}()
-	wiring("sync")
+	discover(nil)
 }

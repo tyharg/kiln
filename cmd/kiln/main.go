@@ -22,7 +22,7 @@ import (
 //go:embed all:base all:addons all:cloud
 var scaffold embed.FS
 
-const version = "v0.2.1"
+const version = "v0.3.0"
 
 // A checkout build can supply its local source path with -ldflags.
 var localSource string
@@ -236,105 +236,31 @@ func dev() {
 		}
 	}
 }
-func main() {
-	defer func() {
-		if e := recover(); e != nil {
-			fmt.Fprintln(os.Stderr, "kiln:", e)
-			os.Exit(1)
-		}
-	}()
-	args := append(os.Args[1:], "", "", "")
-	cmd, x, y := args[0], args[1], args[2]
-	if cmd == "new" {
-		if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(x) {
-			panic("expected a simple application name")
-		}
-		must(os.Mkdir(x, 0755))
-		must(os.Chdir(x))
-		copyTree("base", ".")
-		write("go.mod", "module "+x+"\n\ngo 1.25.6\n\nrequire github.com/tyharg/kiln "+version+"\n")
-		local := os.Getenv("KILN_LOCAL")
-		if local == "" {
-			local = localSource
-		}
-		if local != "" {
-			if !filepath.IsAbs(local) || !exists(filepath.Join(local, "go.mod")) {
-				panic("KILN_LOCAL must be an absolute Kiln source directory")
-			}
-			run("go", "mod", "edit", "-replace=github.com/tyharg/kiln="+local)
-		}
-		for _, dir := range []string{"app/controllers", "app/jobs", "app/policies", "db/migrations"} {
-			must(os.MkdirAll(dir, 0755))
-		}
-		syncApp()
-		tidyModule()
-		fmt.Println("cd", x, "&& kiln dev --web")
-		fmt.Println("Quickstart: /docs/quickstart  |  Full stack: kiln dev")
-		return
+func newApp(x string) {
+	if !regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_-]*$`).MatchString(x) {
+		panic("expected a simple application name")
 	}
-	load()
-	if exists("mongo.enabled") && os.Getenv("MONGODB_URI") == "" && os.Getenv("KILN_ENV") != "production" {
-		os.Setenv("MONGODB_URI", "mongodb://127.0.0.1:27017/kiln")
+	must(os.Mkdir(x, 0755))
+	step("create", x+"/")
+	must(os.Chdir(x))
+	copyTree("base", ".")
+	write("go.mod", "module "+x+"\n\ngo 1.25.6\n\nrequire github.com/tyharg/kiln "+version+"\n")
+	local := os.Getenv("KILN_LOCAL")
+	if local == "" {
+		local = localSource
 	}
-	switch cmd {
-	case "setup":
-		setup()
-	case "dev":
-		switch x {
-		case "--web":
-			webDev()
-		case "":
-			dev()
-		default:
-			panic("usage: kiln dev [--web]")
+	if local != "" {
+		if !filepath.IsAbs(local) || !exists(filepath.Join(local, "go.mod")) {
+			panic("KILN_LOCAL must be an absolute Kiln source directory")
 		}
-	case "sync":
-		syncApp()
-	case "fmt":
-		autoImports()
-		syncApp()
-		if exists("web/node_modules/typescript") && exists("web/kiln-imports.mjs") {
-			c := command("node", "kiln-imports.mjs")
-			c.Dir = "web"
-			must(c.Run())
-		}
-	case "routes", "services":
-		wiring(cmd)
-	case "models":
-		list, _ := filepath.Glob("ent/schema/*.go")
-		fmt.Println(strings.Join(list, "\n"))
-	case "db":
-		switch x {
-		case "generate":
-			generateEnt()
-			syncApp()
-		case "migrate", "seed":
-			infra()
-			syncApp()
-			run("go", "run", "./cmd/server", x)
-		default:
-			panic("db generate|migrate|seed")
-		}
-	case "generate", "g":
-		generate(x, y, args[3:len(args)-3])
-	case "add":
-		switch x {
-		case "mongodb":
-			write("mongo.enabled", "")
-		case "payload":
-			payload()
-		default:
-			panic("add mongodb|payload")
-		}
-	case "infra":
-		if x != "init" || y != "aws" && y != "azure" {
-			panic("infra init aws|azure")
-		}
-		copyTree("cloud/"+y, "infrastructure/"+y)
-		copyTree("cloud/common", "infrastructure/"+y)
-	case "version":
-		fmt.Println(version)
-	default:
-		fmt.Println("kiln new NAME | setup | dev [--web] | sync | fmt | routes | services | models | generate resource NAME fields... | db generate|migrate|seed | add mongodb|payload | infra init aws|azure")
+		run("go", "mod", "edit", "-replace=github.com/tyharg/kiln="+local)
 	}
+	for _, dir := range []string{"app/controllers", "app/jobs", "app/policies", "db/migrations"} {
+		must(os.MkdirAll(dir, 0755))
+	}
+	step("generate", "Go application and TypeScript clients")
+	syncApp()
+	tidyModule()
+	fmt.Println("\n  cd", x, "&& kiln s --web")
+	fmt.Println("  Quickstart: /docs/quickstart  |  Full stack: kiln dev")
 }

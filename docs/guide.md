@@ -2,6 +2,99 @@
 
 [Quickstart](quickstart.md) · [Open the local documentation](http://127.0.0.1:3000/docs)
 
+## Command line
+
+Use Kiln to generate code, run the app, inspect routes and prepare a production build.
+
+### Find a command
+
+Run kiln by itself to see the available commands. Each command has its own help and examples. Project commands work from subdirectories, including pages and controllers.
+
+```sh
+kiln
+kiln help generate
+kiln g resource --help
+kiln docs
+```
+
+The CLI prints errors to standard error and exits with a nonzero status. Set NO_COLOR to disable terminal colors.
+
+### Start a server
+
+Use kiln server, kiln s, kiln dev or kiln runserver. Run one of these commands at a time. The first needs no database. The second runs the web server, Go API and worker together.
+
+```sh
+kiln s --web -p 3100
+kiln server -p 3100 --api-port 8181
+```
+
+The full stack needs Docker Compose or configured stores. Use kiln setup for a fresh checkout. Use kiln setup --web to install only browser and rendering dependencies.
+
+### Preview and generate code
+
+Try these examples in a new project. The first command lists the planned files. Remove --dry-run to write them. Resource fields accept string, integer, decimal and bool.
+
+```sh
+kiln g scaffold Book title:string cents:integer --dry-run
+kiln g resource Book title:string cents:integer
+kiln g controller Welcome
+kiln g service Inventory
+kiln g page 'authors/[name]'
+```
+
+Scaffold is an alias for resource. Open /authors/Ada to try the dynamic page. The Welcome controller handles GET /api/v1/welcome. Use kiln sync to refresh generated wiring and clients after editing Go actions.
+
+### Inspect the application
+
+Filter by part of a URL, action or policy. Limit output to pages or API actions. Use JSON for scripts.
+
+```sh
+kiln routes -g books
+kiln routes --method GET --json
+kiln routes --web
+kiln services --json
+kiln models
+```
+
+Run kiln doctor to check local tools, generated wiring and database configuration. It does not connect to the databases. Use kiln doctor --web for a web-only project.
+
+### Work with migrations
+
+Run these commands separately. Edit the generated SQL file before migrating. Check the target database and review pending changes first.
+
+```sh
+kiln g migration add_book_index
+kiln db status
+kiln db:migrate
+kiln db status
+```
+
+The status command reads the SQL migration ledger in PostgreSQL. It does not start services or show Ent schema differences. Both db migrate and db:migrate work. Use kiln db seed only on a disposable development database.
+
+### Test and build
+
+Run the Go suite, web tests and TypeScript checks. Add --race for Go race detection. Build the server and the production web bundle together, or select one side.
+
+```sh
+kiln test --race
+kiln test --api --run TestBook
+kiln build
+kiln build --web
+```
+
+The binaries and bundles go into .kiln/server and web/.kiln. Run kiln setup --web first if the JavaScript dependencies are missing.
+
+### Enable shell completion
+
+For a Zsh session, initialize completion and load Kiln’s command and flag suggestions.
+
+```sh
+autoload -Uz compinit && compinit
+source <(kiln completion zsh)
+```
+
+For Bash, Fish and PowerShell, run kiln completion --help for the supported shells and kiln completion bash --help for shell-specific instructions.
+
 ## Book catalog
 
 Kiln builds web applications with Go and React. Start with a small book catalog to see how a page, a database table and an API fit together.

@@ -53,7 +53,7 @@ func keys[T any](m map[string]T) []string {
 	sort.Strings(s)
 	return s
 }
-func wiring(mode string) string {
+func discover(info *inventory) string {
 	mod := strings.Fields(string(read("go.mod")))[1]
 	nodes := map[string]node{}
 	pkgs := map[string]string{}
@@ -146,8 +146,8 @@ func wiring(mode string) string {
 						}
 					}
 					op := lower(strings.TrimSuffix(recv, "Controller")) + method
-					if mode == "routes" {
-						fmt.Println(verb, url, op, policy)
+					if info != nil {
+						info.routes = append(info.routes, routeInfo{verb, url, op, policy})
 					}
 					fmt.Fprintf(&actions, "kiln.Handle(a,%q,%q,%q,%q,v%s%s.%s)\n", verb, url, op, policy, pkg, recv, method)
 				}
@@ -183,8 +183,8 @@ func wiring(mode string) string {
 	}
 	for _, t := range keys(nodes) {
 		inject(t)
-		if mode == "services" && strings.HasPrefix(t, "*services.") {
-			fmt.Println(t, nodes[t].fields)
+		if info != nil && strings.HasPrefix(t, "*services.") {
+			info.services = append(info.services, serviceInfo{strings.TrimPrefix(t, "*services."), nodes[t].fields})
 		}
 	}
 	var source strings.Builder
@@ -211,7 +211,7 @@ func tidyModule() {
 }
 
 func syncApp() {
-	write("cmd/server/main.go", wiring("sync"))
+	write("cmd/server/main.go", discover(nil))
 	if workspaceActive() {
 		run("go", "run", "./cmd/server", "contract")
 	} else {

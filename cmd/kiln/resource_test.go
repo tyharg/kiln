@@ -17,7 +17,7 @@ func TestResourcePreflight(t *testing.T) {
 					t.Fatal("expected generation to fail")
 				}
 			}()
-			generate("resource", "Book", fields)
+			generate("resource", "Book", fields, false)
 		}()
 		if exists("ent/schema/book.go") || exists("app/controllers/books_controller.go") {
 			t.Fatal("generator wrote partial resource")

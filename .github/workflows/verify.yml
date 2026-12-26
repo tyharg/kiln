@@ -38,13 +38,18 @@ jobs:
           cd "$RUNNER_TEMP"
           KILN_LOCAL="$GITHUB_WORKSPACE" ./kiln new smoke
           cd smoke
-          "$RUNNER_TEMP/kiln" generate resource Book title:string cents:integer
-          go test ./...
-          cd web
-          npm install
-          npm test
-          npm run build
-          test ! -d node_modules/next
+          cli="$RUNNER_TEMP/kiln"
+          "$cli" g scaffold Book title:string cents:integer --dry-run
+          test ! -e ent/schema/book.go
+          "$cli" g controller Welcome
+          "$cli" g page 'authors/[name]'
+          "$cli" generate resource Book title:string cents:integer
+          "$cli" setup --web
+          "$cli" doctor --web
+          "$cli" routes --json | jq -e 'any(.[]; .action == "welcomeIndex")'
+          "$cli" test
+          "$cli" build
+          test ! -d web/node_modules/next
       - uses: hashicorp/setup-terraform@v3
       - run: |
           for cloud in aws azure; do
